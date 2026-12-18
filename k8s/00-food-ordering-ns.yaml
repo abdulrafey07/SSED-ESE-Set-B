@@ -3,4 +3,4 @@ kind: Namespace
 metadata:
   name: food-ordering
   labels:
-    app.kubernetes.io/part-of: food-ordering-system
+    app.kubernetes.io/part-of: saffronbite
