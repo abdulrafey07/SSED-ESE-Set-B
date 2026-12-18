@@ -12,7 +12,7 @@
 | **GitHub Email** | `a.rafey4190@gmail.com` |
 | **Forked Repository** | https://github.com/abdulrafey07/SSED-ESE-Set-B |
 | **Upstream Repository** | https://github.com/atindeRR/SSED-ESE-Set-B |
-| **Pull Request** | *Pending PR creation* |
+| **Pull Request** | https://github.com/atindeRR/SSED-ESE-Set-B/pull/70 |
 | **Docker Hub Backend** | https://hub.docker.com/r/arafey07/saffronbite-backend (`arafey07/saffronbite-backend:1.0`) |
 | **Docker Hub Frontend** | https://hub.docker.com/r/arafey07/saffronbite-frontend (`arafey07/saffronbite-frontend:1.0`) |
 | **Evidence Report** | [SSED_ESE_SetB_Abdul_Rafey_2400291530003_Report.pdf](SSED_ESE_SetB_Abdul_Rafey_2400291530003_Report.pdf) |
