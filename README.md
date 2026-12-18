@@ -208,3 +208,85 @@ Create one Grafana alert rule:
 
 ---
 
+## Solution & Deployment Guide
+
+### 1. Docker Containerization (Q1 Part A)
+
+- **Backend (`backend/Dockerfile`)**: Multi-stage build using `maven:3.9.9-eclipse-temurin-17-alpine` to compile the Spring Boot JAR and `eclipse-temurin:17-jre-alpine` with a non-root `appuser` for runtime.
+  - Image: `arafey07/food-ordering-backend:latest`
+  - Docker Hub: https://hub.docker.com/r/arafey07/food-ordering-backend
+- **Frontend (`frontend/Dockerfile`)**: Multi-stage build using `node:20-alpine` (`ng build --configuration production`) and `nginx:1.27-alpine` with `frontend/nginx.conf` proxying `/api/` and `/actuator/` to `backend:8080`.
+  - Image: `arafey07/food-ordering-frontend:latest`
+  - Docker Hub: https://hub.docker.com/r/arafey07/food-ordering-frontend
+
+```bash
+# Build & push images
+docker build -t arafey07/food-ordering-backend:latest ./backend
+docker build -t arafey07/food-ordering-frontend:latest ./frontend
+docker push arafey07/food-ordering-backend:latest
+docker push arafey07/food-ordering-frontend:latest
+```
+
+### 2. Kubernetes Deployment (Q1 Part B)
+
+Manifests in `k8s/`:
+- `00-namespace.yaml`: `food-ordering` Namespace
+- `01-configmap.yaml`: `food-config` ConfigMap (`DB_HOST=mysql.food-ordering.svc.cluster.local`, `DB_PORT=3306`, `DB_NAME=food`, `APP_PORT=8080`, `SPRING_DATASOURCE_URL`)
+- `02-secret.yaml`: `mysql-secret` Secret for MySQL credentials
+- `03-database-pvc.yaml`: `mysql-pvc` PersistentVolumeClaim (`1Gi`, `ReadWriteOnce`)
+- `04-database.yaml`: `mysql` Deployment (`mysql:8.0`) & ClusterIP Service (`3306`)
+- `05-backend.yaml`: `backend` Deployment with CPU/memory requests & limits, `/health` liveness & readiness probes, and ClusterIP Service (`8080`)
+- `06-frontend.yaml`: `frontend` Deployment with CPU/memory requests & limits and NodePort Service (`80:30080`)
+- `07-ingress.yaml`: `food-ordering-ingress` routing `/api`, `/actuator` to `backend:8080` and `/` to `frontend:80`
+
+```bash
+kubectl apply -f k8s/
+kubectl get pods,svc,pvc -n food-ordering
+
+# Access frontend locally via port-forward
+kubectl port-forward svc/frontend -n food-ordering 4200:80
+# Frontend URL: http://localhost:4200
+```
+
+### 3. Monitoring, PromQL, Grafana & Alerting (Q2)
+
+Manifests in `k8s/monitoring/`:
+- `00-monitoring-namespace.yaml`: `monitoring` Namespace
+- `01-prometheus.yaml`: Prometheus `v2.54.1` scraping `backend.food-ordering.svc.cluster.local:8080/actuator/prometheus` and `kube-state-metrics.monitoring.svc.cluster.local:8080`
+- `02-kube-state-metrics.yaml`: `kube-state-metrics` `v2.13.0` with RBAC
+- `03-grafana.yaml`: Grafana `11.2.0` with provisioned Prometheus datasource (`http://prometheus.monitoring.svc.cluster.local:9090`)
+- `grafana/food-ordering-dashboard.json`: Exported **Food Ordering Application Performance** dashboard
+
+```bash
+kubectl apply -f k8s/monitoring/
+kubectl get pods,svc -n monitoring
+
+# Access Prometheus & Grafana locally
+kubectl port-forward svc/prometheus -n monitoring 9090:9090
+kubectl port-forward svc/grafana -n monitoring 3000:3000
+```
+
+#### PromQL Queries
+1. **HTTP Request Rate**:
+   ```promql
+   sum(rate(http_server_requests_seconds_count[5m]))
+   ```
+2. **95th Percentile HTTP Response Latency**:
+   ```promql
+   histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket[5m])))
+   ```
+3. **HTTP 5xx Response Rate**:
+   ```promql
+   sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+   ```
+4. **Backend Pod Readiness (`kube-state-metrics`)**:
+   ```promql
+   sum(kube_pod_status_ready{namespace="food-ordering", pod=~"backend-.*", condition="true"})
+   ```
+
+#### Alert Rule (`High Backend P95 Latency`)
+- **Condition**: 95th percentile HTTP response latency > `1s` for `2m` (`for: 2m`, evaluation interval `30s`)
+- **False-Alert Guard**: Minimum traffic condition `sum(rate(http_server_requests_seconds_count[2m])) > 0.05` so zero-traffic periods (`NaN` / empty buckets) do not trigger false alerts.
+- **Controlled Latency Test**: `MenuController` supports `?delayMs=1500` on `/api/menu` to simulate slow responses and verify the alert transitions to `Firing`.
+
+
